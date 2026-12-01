@@ -34,6 +34,7 @@ const st = {
   lastCheck: load('lastCheck', 0),
   lastOffer: load('lastOffer', 0),
   missed: load('missed', false),     // the last check-in went unanswered
+  away: load('away', false),         // an offered task went unanswered: no more offers until a touch
   home: load('home', null),          // { day: 'Mon Nov 23 2026', at: minutes after midnight, done, extended }
   session: null,
   synced: 0,
@@ -43,13 +44,13 @@ const st = {
 function persist() {
   save('lists', st.lists); save('cards', st.cards); save('current', st.current); save('stack', st.stack); save('recent', st.recent);
   save('snoozed', st.snoozed); save('skips', st.skips); save('lastCheck', st.lastCheck); save('lastOffer', st.lastOffer);
-  save('missed', st.missed); save('home', st.home);
+  save('missed', st.missed); save('away', st.away); save('home', st.home);
 }
 
 // Another window of the app changed state: take it, rather than overwrite it later.
 window.addEventListener('storage', (e) => {
   if (!e.key || e.key.indexOf('nb.') !== 0) return;
-  ['current', 'stack', 'recent', 'snoozed', 'skips', 'lastCheck', 'lastOffer', 'missed', 'home'].forEach((k) => { st[k] = load(k, st[k]); });
+  ['current', 'stack', 'recent', 'snoozed', 'skips', 'lastCheck', 'lastOffer', 'missed', 'away', 'home'].forEach((k) => { st[k] = load(k, st[k]); });
   renderClock();
 });
 
@@ -565,7 +566,10 @@ function nextPrompt() {
     : /sort|ugly|ship/.test(s.step) ? 'Send it ugly' : 'Choosing a task';
   prompt.busy = s.step !== 'empty' && !s.quick;
   prompt.auto = s.auto;
-  prompt.onTimeout = () => log({ kind: 'session', step: s.step, cardId: s.order[s.ci], choice: 'ignored' });
+  prompt.onTimeout = () => {
+    log({ kind: 'session', step: s.step, cardId: s.order[s.ci], choice: 'ignored' });
+    if (s.auto) st.away = true; // nobody swiping: stop offering until a touch
+  };
   show(prompt, (choice) => {
     log({ kind: 'session', step: s.step, cardId: s.order[s.ci], choice: choice });
     if (choice === 'up') { st.session = null; persist(); return deal(true); }
@@ -729,12 +733,13 @@ function tick() {
   if (shown || !$('menu').hidden || !cfg.token) return;
   if (!workHours(now)) return;
   if (st.current && Date.now() - st.lastCheck >= cfg.checkin * MIN) checkin();
-  else if (!st.current && Date.now() - st.lastOffer >= cfg.offer * MIN) pickTask(undefined, undefined, true);
+  else if (!st.current && !st.away && Date.now() - st.lastOffer >= cfg.offer * MIN) pickTask(undefined, undefined, true);
 }
 
 // ---------- attention: beep + buzz when a card appears ----------
 let audio = null;
 document.addEventListener('pointerdown', () => {
+  if (st.away) { st.away = false; persist(); } // someone's here: offers can resume
   if (!audio) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { /* none */ } }
   if (audio && audio.state === 'suspended') audio.resume();
   keepAwake();
