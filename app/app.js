@@ -1,6 +1,7 @@
 // NeuroBuddy: desk clock that pops up swipeable task cards from a Trello board.
 // Chrome 87 target (Galaxy A20e): no top-level await, no Array.at.
 import { smoothText } from './smooth.js';
+import { pickGreeting, greet } from './hello.js';
 import { FACES, faceParts, faceName, digital, words, dayBar } from './clock.js';
 import { orderCards, startSession, startSwitch, promptFor, answer, startOfDay, DAY, LATER, splitSteps, dealDeck, narrow, dueText } from './flow.js';
 
@@ -34,7 +35,7 @@ const st = {
   lastCheck: load('lastCheck', 0),
   lastOffer: load('lastOffer', 0),
   missed: load('missed', false),     // the last check-in went unanswered
-  away: load('away', false),         // an offered task went unanswered: no more offers until a touch
+  away: load('away', false),         // an offered task went unanswered: no more offers until "I'm back" or a swipe
   home: load('home', null),          // { day: 'Mon Nov 23 2026', at: minutes after midnight, done, extended }
   session: null,
   synced: 0,
@@ -266,7 +267,29 @@ function realId(tmp, id) {
 
 // ---------- clock ----------
 let lastMinute = -1;
+// ---------- "I'm back": offers pause while nobody answers; tapping this plays a greeting, then offers one ----------
+let greeting = false;
+let lastGreeting = null;
+function renderBack() { $('back').hidden = !st.away || greeting; }
+$('back').addEventListener('click', () => {
+  if (greeting) return;
+  greeting = true;
+  renderBack();
+  const g = pickGreeting(Math.random, new Date(), lastGreeting);
+  lastGreeting = g.kind;
+  log({ kind: 'back', anim: g.kind });
+  cheer();
+  greet($('hello'), g, () => {
+    greeting = false;
+    st.away = false;
+    persist();
+    renderBack();
+    if (!shown && !st.current && cfg.token) pickTask(undefined, undefined, true);
+  });
+});
+
 function renderClock() {
+  renderBack();
   const now = new Date();
   renderFace(now);
   $('date').textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
@@ -547,6 +570,7 @@ function swapStack() {
 // Automatic offers also close when work hours end.
 function pickTask(firstId, step, auto) {
   const now = new Date();
+  if (!auto) st.away = false; // you asked: you're here
   st.lastOffer = Date.now();
   st.session = startSession(orderCards(st.cards, priorityLists(), now, st.snoozed), firstId, step, st.skips);
   st.session.snoozed = st.snoozed;
@@ -568,7 +592,7 @@ function nextPrompt() {
   prompt.auto = s.auto;
   prompt.onTimeout = () => {
     log({ kind: 'session', step: s.step, cardId: s.order[s.ci], choice: 'ignored' });
-    if (s.auto) st.away = true; // nobody swiping: stop offering until a touch
+    if (s.auto) { st.away = true; renderBack(); } // nobody swiping: stop offering until "I'm back"
   };
   show(prompt, (choice) => {
     log({ kind: 'session', step: s.step, cardId: s.order[s.ci], choice: choice });
@@ -730,7 +754,7 @@ function tick() {
   if (!workHours(now) && shown && shown.prompt.auto) { hide(); st.session = null; }
   const home = homeTime(now);
   if (home && now >= home && !st.home.done && !shown && $('menu').hidden) return homeCard();
-  if (shown || !$('menu').hidden || !cfg.token) return;
+  if (shown || greeting || !$('menu').hidden || !cfg.token) return;
   if (!workHours(now)) return;
   if (st.current && Date.now() - st.lastCheck >= cfg.checkin * MIN) checkin();
   else if (!st.current && !st.away && Date.now() - st.lastOffer >= cfg.offer * MIN) pickTask(undefined, undefined, true);
@@ -739,11 +763,24 @@ function tick() {
 // ---------- attention: beep + buzz when a card appears ----------
 let audio = null;
 document.addEventListener('pointerdown', () => {
-  if (st.away) { st.away = false; persist(); } // someone's here: offers can resume
   if (!audio) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { /* none */ } }
   if (audio && audio.state === 'suspended') audio.resume();
   keepAwake();
 }, true);
+
+// A rising little chime and a buzz for "I'm back".
+function cheer() {
+  try { navigator.vibrate && navigator.vibrate([60, 40, 60, 40, 140]); } catch (e) { /* ignore */ }
+  if (!audio || audio.state !== 'running') return;
+  [523, 659, 784, 1047].forEach((f, i) => {
+    const o = audio.createOscillator(), g = audio.createGain();
+    const t = audio.currentTime + i * 0.11;
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.09, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    o.connect(g); g.connect(audio.destination);
+    o.start(t); o.stop(t + 0.36);
+  });
+}
 
 function alertUser() {
   try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch (e) { /* ignore */ }
@@ -773,6 +810,7 @@ window.addEventListener('online', refresh); // wifi back: send what waited
 // Swipe anywhere on the clock screen; the task strip is what moves.
 attachSwipe($('task'), () => !shown && !!cfg.token && $('menu').hidden && $('setup').hidden, (dir) => {
   const c = st.current;
+  if (st.away) { st.away = false; persist(); renderBack(); } // a swipe means you're here
   log({ kind: 'strip', cardId: c && c.cardId, itemId: c && c.itemId, choice: dir });
   if (dir === 'up') deal(true);
   else if (dir === 'down') swapStack();

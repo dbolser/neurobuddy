@@ -66,6 +66,31 @@ body[data-task] #clock { padding-bottom: 16vh; }
 #ticks span { position: absolute; top: 100%; margin-top: 6px; transform: translateX(-50%);
   font-size: min(3.5vw, 5vh); color: var(--dim); }
 
+/* "I'm back": offers pause while nobody answers; this button starts them again */
+#back { position: fixed; left: 50%; white-space: nowrap; bottom: 9vh; transform: translateX(-50%); padding: 20px 52px; font-size: 26px;
+  font-weight: 600; border: 0; border-radius: 40px; background: var(--accent); color: #17092e;
+  animation: backPulse 2.4s ease-in-out infinite; }
+body[data-task] #back { bottom: 22vh; }
+@keyframes backPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(179, 136, 255, 0.55); } 50% { box-shadow: 0 0 0 22px rgba(179, 136, 255, 0); } }
+
+/* Greeting animation after "I'm back" */
+#hello { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.9); overflow: hidden;
+  animation: helloIn 0.25s ease-out; }
+#hello canvas, #hello .fx { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.helloText { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center;
+  font-size: min(11vw, 12vh); font-weight: 700; padding: 0 6vw; text-shadow: 0 4px 24px #000;
+  animation: helloPop 2.6s ease-out both; }
+.helloWave { position: absolute; top: 14%; margin-left: -0.5em; font-size: 28vw !important; transform-origin: 70% 70%;
+  animation: helloWave 2.4s ease-in-out both; }
+.helloRise { position: absolute; bottom: -90px; animation: helloRise 2.2s ease-in both; }
+@keyframes helloIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes helloPop { 0% { transform: translateY(-50%) scale(0.3); opacity: 0; } 18% { transform: translateY(-50%) scale(1.15); opacity: 1; }
+  28% { transform: translateY(-50%) scale(1); } 85% { opacity: 1; } 100% { transform: translateY(-50%) scale(1); opacity: 0; } }
+@keyframes helloWave { 0% { transform: rotate(0) scale(0.3); opacity: 0; } 15% { transform: rotate(0) scale(1); opacity: 1; }
+  30% { transform: rotate(24deg); } 45% { transform: rotate(-16deg); } 60% { transform: rotate(24deg); } 75% { transform: rotate(-8deg); }
+  90% { transform: rotate(0); opacity: 1; } 100% { transform: rotate(0); opacity: 0; } }
+@keyframes helloRise { from { transform: translateY(0) rotate(0); opacity: 1; } to { transform: translateY(-115vh) rotate(25deg); opacity: 1; } }
+
 /* Task card overlay */
 #overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.92);
   display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
