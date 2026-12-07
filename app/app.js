@@ -190,9 +190,10 @@ function run(effects) {
       const card = byId()[e.cardId];
       const to = st.lists[e.list];
       if (!to) return;
-      const params = { idList: to, pos: e.list === 'week' ? 'bottom' : 'top' };
-      if (e.list === 'done') params.dueComplete = 'true';
-      if (card) { card.idList = to; if (e.list === 'done') { card.dueComplete = true; dropStaleCurrent(); } }
+      // Done is complete; back to This week or the Inbox is open again (it may have been ticked).
+      const done = e.list === 'done';
+      const params = { idList: to, pos: e.list === 'week' ? 'bottom' : 'top', dueComplete: String(done) };
+      if (card) { card.idList = to; card.dueComplete = done; if (done) dropStaleCurrent(); }
       writes.push(send('PUT', '/cards/' + e.cardId, params));
     } else if (e.type === 'finish') { // weekly check-in answered: the summary goes on its card
       st.readout = { standup: e.standup, lines: e.readout };
