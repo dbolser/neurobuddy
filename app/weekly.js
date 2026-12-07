@@ -15,7 +15,6 @@ export const REASONS = [
 ];
 export const MAX_WEEK = 5;   // "This week" holds 3–5 things
 export const INBOX_DEAL = 8; // Inbox cards offered after the carry-overs
-export const NOTE_MAX = 200; // characters in a "pulled onto what?" note
 
 // The json block that ends a card's description or comment (one line of json,
 // fences on their own lines, so backticks in names or notes can't confuse it), or null.
@@ -27,10 +26,7 @@ export function jsonBlock(text) {
 // The check-in card's payload, or null.
 export function parseCheckin(card) {
   const j = jsonBlock(card && card.desc);
-  if (!j) return null;
-  {
-    return Array.isArray(j.cards) ? { id: card.id, name: card.name, standup: j.standup || '', cards: j.cards } : null;
-  }
+  return j && Array.isArray(j.cards) ? { id: card.id, standup: j.standup || '', cards: j.cards } : null;
 }
 
 // The check-in waiting for answers (oldest first), or null.
@@ -57,7 +53,7 @@ export function startWeekly(checkin, byId, week, inbox) {
   const items = checkin.cards.filter((c) => byId[c.id]).map((c) =>
     ({ id: c.id, name: byId[c.id].name, guess: c.guess || '', evidence: c.evidence || '', inWeek: inWeek(c.id) }));
   const reviewed = (id) => items.some((x) => x.id === id);
-  const s = { checkinId: checkin.id, items: items, i: 0, phase: 'review', answers: [], deck: [], j: 0, picked: [],
+  const s = { checkinId: checkin.id, standup: checkin.standup, items: items, i: 0, phase: 'review', answers: [], deck: [], j: 0, picked: [],
     later: week.filter((c) => !reviewed(c.id)).map((c) => ({ id: c.id, name: c.name })),
     inbox: inbox.filter((c) => !reviewed(c.id)).slice(0, INBOX_DEAL).map((c) => ({ id: c.id, name: c.name })) };
   return items.length ? s : toCommit(s);
@@ -102,7 +98,7 @@ export function weeklyPrompt(s) {
     const it = s.items[s.i];
     if (s.phase === 'review') {
       return { mode: mode, q: 'Last week: done?', title: it.name,
-        sub: (it.guess ? 'My guess: ' + it.guess : '') + (it.evidence ? ' · ' + it.evidence : ''),
+        sub: [it.guess && 'My guess: ' + it.guess, it.evidence].filter(Boolean).join(' · '),
         buttons: [{ id: 'not', label: 'Not done' }, { id: 'done', label: 'Done', cls: 'yes' }],
         swipe: { left: 'not', right: 'done' } };
     }
@@ -145,12 +141,10 @@ export function weeklyAnswer(s, choice, note) {
         fx.push({ type: 'move', cardId: it.id, list: 'done' }, { type: 'comment', cardId: it.id, text: tag + 'done' });
       } else return { next: with_(s, { phase: 'why' }), effects: fx };
     } else if (s.phase === 'why') {
-      if (!REASONS.some((r) => r.id === choice)) return { next: s, effects: fx };
       if (choice === 'd') return { next: with_(s, { phase: 'note' }), effects: fx };
       a = { id: it.id, name: it.name, outcome: 'not', reason: choice };
     } else {
-      // Capped, so the answers comment stays well inside Trello's URL limit.
-      const text = choice === 'save' ? (note || '').trim().slice(0, NOTE_MAX) : '';
+      const text = choice === 'save' ? (note || '').trim() : '';
       a = { id: it.id, name: it.name, outcome: 'not', reason: 'd' };
       if (text) a.note = text;
     }
@@ -180,7 +174,7 @@ export function weeklyAnswer(s, choice, note) {
 // the read-out card is never tapped).
 function finishIfOver(s, fx) {
   if (s.phase !== 'readout' || s.finished) return { next: s, effects: fx };
-  fx.push({ type: 'finish', checkinId: s.checkinId, text: summary(s), readout: readout(s) });
+  fx.push({ type: 'finish', checkinId: s.checkinId, standup: s.standup, text: summary(s), readout: readout(s) });
   return { next: with_(s, { finished: true }), effects: fx };
 }
 

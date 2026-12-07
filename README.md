@@ -28,8 +28,8 @@ The phone offers it first (at most once an hour; also in the menu: *Weekly check
    up to five, or "That's my week".
 3. A three-line read-out for the stand-up (the menu shows it again on Tuesday).
 
-Answers go back as moves and comments. The check-in card then gets a summary comment, which ends with a
-one-line json block, and is marked complete (`dueComplete`):
+Answers go back as moves and comments. The check-in card then gets a summary comment, which starts with
+`Answered on the phone.` and ends with a one-line json block, and is marked complete (`dueComplete`):
 
     ```json
     {"answers": [{"id": "…", "name": "…", "outcome": "done|not", "reason": "a|b|c|d", "note": "…"}],

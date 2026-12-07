@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NOTE_MAX, jsonBlock, parseCheckin, pendingCheckin, openWeekly, startWeekly, weeklyPrompt, weeklyAnswer, shortName, MAX_WEEK } from '../app/weekly.js';
+import { jsonBlock, parseCheckin, pendingCheckin, openWeekly, startWeekly, weeklyPrompt, weeklyAnswer, shortName, MAX_WEEK } from '../app/weekly.js';
 
 const desc = (j) => 'My guesses for last week.\n\n```json\n' + JSON.stringify(j) + '\n```';
 const checkinCard = { id: 'K', name: 'Check-in for Tue 8 Dec', dueComplete: false,
@@ -122,8 +122,13 @@ test('nothing to review, carry or pick: answered as soon as it opens', () => {
   assert.deepEqual(openWeekly(parseCheckin(checkinCard), byId, [search], inbox).effects, []);
 });
 
-test('a long note is capped', () => {
-  const s = startWeekly(parseCheckin(checkinCard), byId, [search, ofh], []);
-  const r = walk(s, [['not'], ['d'], ['save', 'x'.repeat(5000)]]);
-  assert.equal(r.s.answers[0].note.length, NOTE_MAX);
+
+test('the Inbox round ends when its cards run out, below the cap', () => {
+  const two = inbox.slice(0, 2);
+  const s = walk(startWeekly(parseCheckin(checkinCard), byId, [search, ofh], two), [['done'], ['done']]).s;
+  assert.equal(s.phase, 'commit');
+  const r = walk(s, [['yes'], ['no']]);
+  assert.equal(r.s.phase, 'readout');
+  assert.deepEqual(types(r.fx).slice(-1), ['finish:K']);
+  assert.equal(r.fx.slice(-1)[0].standup, '2026-12-08', 'the read-out knows its stand-up day');
 });
