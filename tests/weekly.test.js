@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { jsonBlock, parseCheckin, pendingCheckin, startWeekly, weeklyPrompt, weeklyAnswer, shortName, MAX_WEEK } from '../app/weekly.js';
+import { jsonBlock, parseCheckin, pendingCheckin, openWeekly, startWeekly, weeklyPrompt, weeklyAnswer, shortName, MAX_WEEK } from '../app/weekly.js';
 
 const desc = (j) => 'My guesses for last week.\n\n```json\n' + JSON.stringify(j) + '\n```';
 const checkinCard = { id: 'K', name: 'Check-in for Tue 8 Dec', dueComplete: false,
@@ -113,4 +113,11 @@ test('a reviewed card is not dealt again from the Inbox; kept, it goes back to T
 test('the read-out always has three lines', () => {
   const s = walk(startWeekly(parseCheckin(checkinCard), byId, [search, ofh], []), [['done'], ['done']]).s;
   assert.deepEqual(weeklyPrompt(s).title.split('\n'), ['Done: Search site v1; Our Future Health.', 'Not done: nothing.', 'This week: to decide.']);
+});
+
+test('nothing to review, carry or pick: answered as soon as it opens', () => {
+  const r = openWeekly(parseCheckin({ id: 'K', desc: desc({ cards: [{ id: 'gone' }] }) }), byId, [], []);
+  assert.equal(r.next.phase, 'readout');
+  assert.deepEqual(types(r.effects), ['finish:K']);
+  assert.deepEqual(openWeekly(parseCheckin(checkinCard), byId, [search], inbox).effects, []);
 });

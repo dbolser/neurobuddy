@@ -3,7 +3,7 @@
 import { smoothText } from './smooth.js';
 import { pickGreeting, greet } from './hello.js';
 import { FACES, faceParts, faceName, digital, words, dayBar } from './clock.js';
-import { pendingCheckin, startWeekly, weeklyPrompt, weeklyAnswer, readoutPrompt } from './weekly.js';
+import { pendingCheckin, openWeekly, weeklyPrompt, weeklyAnswer, readoutPrompt } from './weekly.js';
 import { orderCards, startSession, startSwitch, promptFor, answer, startOfDay, DAY, LATER, splitSteps, dealDeck, narrow, dueText } from './flow.js';
 
 const API = 'https://api.trello.com/1';
@@ -92,7 +92,7 @@ function flush() {
     if (!outbox.length) return Promise.resolve();
     const w = outbox[0];
     return (w.op === 'steps' ? sendSteps(w) : trello(w.method, w.path, w.params)).catch((e) => {
-      if (!/→ 4\d\d$/.test(e.message)) throw e; // offline or server trouble: keep it for later
+      if (!/→ 4\d\d$/.test(e.message) || /→ 429$/.test(e.message)) throw e; // offline, server trouble or rate-limited: keep it for later
       console.warn('dropped', e); // Trello refused it (e.g. card deleted): don't retry forever
     }).then(() => { outbox.shift(); save('outbox', outbox); return next(); });
   };
@@ -734,7 +734,9 @@ function startWeeklyFlow(auto) {
   // Pick up where you left off, if it's the same check-in.
   if (!st.weekly || st.weekly.checkinId !== k.id) {
     const inList = (id) => st.cards.filter((c) => c.idList === id && !c.dueComplete).sort((a, b) => a.pos - b.pos);
-    st.weekly = startWeekly(k, byId(), inList(st.lists.week), inList(st.lists.inbox));
+    const r = openWeekly(k, byId(), inList(st.lists.week), inList(st.lists.inbox));
+    st.weekly = r.next;
+    run(r.effects); // nothing to ask at all: answered at once
   }
   if (auto) st.weeklyAsked = Date.now(); // asks again in an hour if left (a reload doesn't reset that)
   persist();

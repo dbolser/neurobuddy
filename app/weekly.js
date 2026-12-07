@@ -62,6 +62,11 @@ export function startWeekly(checkin, byId, week, inbox) {
   return items.length ? s : toCommit(s);
 }
 
+// startWeekly, plus the answers if there is nothing to ask: { next, effects }.
+export function openWeekly(checkin, byId, week, inbox) {
+  return finishIfOver(startWeekly(checkin, byId, week, inbox), []);
+}
+
 // After the review: the carry-overs (not done, plus anything added to "This week"
 // since), then a few Inbox cards.
 function toCommit(s) {
