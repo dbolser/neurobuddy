@@ -10,3 +10,24 @@ then asks about missing the deadline, breaking it down, or a bad-brain-day skip.
 - `app/` – the web app (served by GitHub Pages), `npm test` runs the logic tests.
 - First open: `<app url>#key=…&token=…&board=…` (stored on the device only).
 - `phone/` – notes on the desk phone (Galaxy A20e) setup.
+
+## Weekly check-in (before the Tuesday stand-up)
+
+A scheduled Claude job on outsee2 looks for evidence of last week's work and puts one card in the
+board's **Check-in** list. Its description ends with a json block:
+
+    ```json
+    {"standup": "2026-12-08", "cards": [{"id": "<card id>", "guess": "partly", "evidence": "a few words"}]}
+    ```
+
+The phone offers it first (at most once an hour; also in the menu: *Weekly check-in*):
+
+1. Each "This week" card with Claude's guess: right = done (moves to Done), left = not done, then why
+   (badly written / unrealistic / had to wait / pulled onto something else, with an optional note).
+2. What goes in "This week": carry-overs first (left sends them back to the Inbox), then a few Inbox cards,
+   up to five, or "That's my week".
+3. A three-line read-out for the stand-up (the menu shows it again on Tuesday).
+
+Answers go back as moves and comments; the check-in card gets a summary comment (with a json block of the
+answers) and is marked complete. A Tuesday job on outsee2 writes them to the stand-up log. Logic in
+`app/weekly.js`.
