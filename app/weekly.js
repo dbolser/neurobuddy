@@ -15,6 +15,7 @@ export const REASONS = [
 ];
 export const MAX_WEEK = 5;   // "This week" holds 3–5 things
 export const INBOX_DEAL = 8; // Inbox cards offered after the carry-overs
+export const NOTE_MAX = 200; // characters in a "pulled onto what?" note
 
 // The json block that ends a card's description or comment (one line of json,
 // fences on their own lines, so backticks in names or notes can't confuse it), or null.
@@ -148,7 +149,8 @@ export function weeklyAnswer(s, choice, note) {
       if (choice === 'd') return { next: with_(s, { phase: 'note' }), effects: fx };
       a = { id: it.id, name: it.name, outcome: 'not', reason: choice };
     } else {
-      const text = choice === 'save' ? (note || '').trim() : '';
+      // Capped, so the answers comment stays well inside Trello's URL limit.
+      const text = choice === 'save' ? (note || '').trim().slice(0, NOTE_MAX) : '';
       a = { id: it.id, name: it.name, outcome: 'not', reason: 'd' };
       if (text) a.note = text;
     }
