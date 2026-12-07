@@ -16,14 +16,20 @@ export const REASONS = [
 export const MAX_WEEK = 5;   // "This week" holds 3–5 things
 export const INBOX_DEAL = 8; // Inbox cards offered after the carry-overs
 
-// The json block in the check-in card's description, or null.
+// The json block that ends a card's description or comment (one line of json,
+// fences on their own lines, so backticks in names or notes can't confuse it), or null.
+export function jsonBlock(text) {
+  const m = /\n```json\n(.+)\n```\s*$/.exec('\n' + (text || ''));
+  try { return m ? JSON.parse(m[1]) : null; } catch (e) { return null; }
+}
+
+// The check-in card's payload, or null.
 export function parseCheckin(card) {
-  const m = /```(?:json)?\s*([\s\S]*?)```/.exec((card && card.desc) || '');
-  if (!m) return null;
-  try {
-    const j = JSON.parse(m[1]);
+  const j = jsonBlock(card && card.desc);
+  if (!j) return null;
+  {
     return Array.isArray(j.cards) ? { id: card.id, name: card.name, standup: j.standup || '', cards: j.cards } : null;
-  } catch (e) { return null; }
+  }
 }
 
 // The check-in waiting for answers (oldest first), or null.
@@ -40,26 +46,28 @@ export function shortName(name) {
   return w.length > 6 ? w.slice(0, 6).join(' ') + '…' : name;
 }
 
-const reasonText = (a) => '(' + a.reason + ') ' + REASONS.filter((r) => r.id === a.reason)[0].label.toLowerCase() +
-  (a.note ? ': ' + a.note : '');
-
-// For the read-out: "pulled onto something else: server backup" (no letter code).
+// "pulled onto something else: server backup"; the card comment adds the letter: "(d) pulled onto…".
 const plainReason = (a) => REASONS.filter((r) => r.id === a.reason)[0].label.toLowerCase() + (a.note ? ': ' + a.note : '');
+const reasonText = (a) => '(' + a.reason + ') ' + plainReason(a);
 
 // cards: every card on the board (byId); week / inbox: the cards in those lists, in board order.
 export function startWeekly(checkin, byId, week, inbox) {
+  const inWeek = (id) => week.some((c) => c.id === id);
   const items = checkin.cards.filter((c) => byId[c.id]).map((c) =>
-    ({ id: c.id, name: byId[c.id].name, guess: c.guess || '', evidence: c.evidence || '' }));
+    ({ id: c.id, name: byId[c.id].name, guess: c.guess || '', evidence: c.evidence || '', inWeek: inWeek(c.id) }));
+  const reviewed = (id) => items.some((x) => x.id === id);
   const s = { checkinId: checkin.id, items: items, i: 0, phase: 'review', answers: [], deck: [], j: 0, picked: [],
-    later: week.filter((c) => !items.some((x) => x.id === c.id)).map((c) => ({ id: c.id, name: c.name })),
-    inbox: inbox.slice(0, INBOX_DEAL).map((c) => ({ id: c.id, name: c.name })) };
+    later: week.filter((c) => !reviewed(c.id)).map((c) => ({ id: c.id, name: c.name })),
+    inbox: inbox.filter((c) => !reviewed(c.id)).slice(0, INBOX_DEAL).map((c) => ({ id: c.id, name: c.name })) };
   return items.length ? s : toCommit(s);
 }
 
 // After the review: the carry-overs (not done, plus anything added to "This week"
 // since), then a few Inbox cards.
 function toCommit(s) {
-  const carry = s.answers.filter((a) => a.outcome === 'not').map((a) => ({ id: a.id, name: a.name, carry: true }))
+  // A reviewed card moved out of "This week" in the meantime goes back there if kept.
+  const carry = s.answers.filter((a) => a.outcome === 'not')
+    .map((a) => ({ id: a.id, name: a.name, carry: true, away: !s.items.filter((x) => x.id === a.id)[0].inWeek }))
     .concat(s.later.map((c) => ({ id: c.id, name: c.name, carry: true })));
   const deck = carry.concat(s.inbox.filter((c) => !carry.some((x) => x.id === c.id)));
   return Object.assign({}, s, { phase: deck.length ? 'commit' : 'readout', deck: deck, j: 0 });
@@ -71,9 +79,15 @@ export function readout(s) {
   const not = s.answers.filter((a) => a.outcome === 'not');
   const lines = [];
   lines.push('Done: ' + (done.length ? names(done) : 'nothing from the list') + '.');
-  if (not.length) lines.push('Not done: ' + not.map((a) => shortName(a.name) + ' (' + plainReason(a) + ')').join('; ') + '.');
+  lines.push('Not done: ' + (not.length ? not.map((a) => shortName(a.name) + ' (' + plainReason(a) + ')').join('; ') : 'nothing') + '.');
   lines.push('This week: ' + (s.picked.length ? names(s.picked) : 'to decide') + '.');
   return lines;
+}
+
+// Also shown again from the menu on Tuesday morning.
+export function readoutPrompt(lines) {
+  return { mode: 'Weekly check-in', q: 'For the stand-up: read this out', title: lines.join('\n'), pre: true,
+    buttons: [{ id: 'ok', label: 'Got it', cls: 'yes' }], swipe: { left: 'ok', right: 'ok' } };
 }
 
 export function weeklyPrompt(s) {
@@ -104,10 +118,7 @@ export function weeklyPrompt(s) {
         .concat(c.carry ? [] : [{ id: 'enough', label: "That's my week", cls: 'quiet' }]),
       swipe: c.carry ? { left: 'no', right: 'yes' } : { left: 'no', right: 'yes', up: 'enough' } };
   }
-  if (s.phase === 'readout') {
-    return { mode: mode, q: 'For the stand-up: read this out', title: readout(s).join('\n'), pre: true,
-      buttons: [{ id: 'ok', label: 'Got it', cls: 'yes' }], swipe: { left: 'ok', right: 'ok' } };
-  }
+  if (s.phase === 'readout') return readoutPrompt(readout(s));
   throw new Error('unknown phase ' + s.phase);
 }
 
@@ -145,7 +156,7 @@ export function weeklyAnswer(s, choice, note) {
     let picked = s.picked;
     if (choice === 'yes') {
       picked = picked.concat([{ id: c.id, name: c.name }]);
-      if (!c.carry) fx.push({ type: 'move', cardId: c.id, list: 'week' }, { type: 'comment', cardId: c.id, text: tag + 'on for this week' });
+      if (!c.carry || c.away) fx.push({ type: 'move', cardId: c.id, list: 'week' }, { type: 'comment', cardId: c.id, text: tag + 'on for this week' });
     } else if (choice === 'no' && c.carry) {
       fx.push({ type: 'move', cardId: c.id, list: 'inbox' }, { type: 'comment', cardId: c.id, text: tag + 'back to Inbox' });
     }

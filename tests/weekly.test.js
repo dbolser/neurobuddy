@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCheckin, pendingCheckin, startWeekly, weeklyPrompt, weeklyAnswer, shortName, MAX_WEEK } from '../app/weekly.js';
+import { jsonBlock, parseCheckin, pendingCheckin, startWeekly, weeklyPrompt, weeklyAnswer, shortName, MAX_WEEK } from '../app/weekly.js';
 
 const desc = (j) => 'My guesses for last week.\n\n```json\n' + JSON.stringify(j) + '\n```';
 const checkinCard = { id: 'K', name: 'Check-in for Tue 8 Dec', dueComplete: false,
@@ -92,4 +92,25 @@ test('short names for the read-out', () => {
   assert.equal(shortName('UKB: find out the redaction list'), 'UKB');
   assert.equal(shortName('Return the faulty disk and fit the new one today'), 'Return the faulty disk and fit…');
   assert.equal(shortName('Assemble the NAS'), 'Assemble the NAS');
+});
+
+test('backticks in names, evidence or notes do not hide the json block', () => {
+  const tricky = { id: 'K', desc: 'Guess for `x`: see ```code```\n\n```json\n' +
+    JSON.stringify({ cards: [{ id: 's', evidence: 'ran ```uv run``` twice' }] }) + '\n```\n' };
+  assert.equal(parseCheckin(tricky).cards[0].evidence, 'ran ```uv run``` twice');
+  assert.equal(jsonBlock('```json\n{"a":1}\n```\nmore text after'), null, 'only a block that ends the text');
+});
+
+test('a reviewed card is not dealt again from the Inbox; kept, it goes back to This week', () => {
+  // OFH was moved to the Inbox before the check-in; the search card too.
+  const s = startWeekly(parseCheckin(checkinCard), byId, [nas], [ofh, search].concat(inbox));
+  assert.ok(!s.inbox.some((c) => c.id === 'o' || c.id === 's'));
+  const r = walk(s, [['done'], ['not'], ['c'], ['yes']]);
+  assert.deepEqual(types(r.fx).filter((t) => /^move/.test(t)), ['move:done:s', 'move:week:o']);
+  assert.deepEqual(r.s.deck.map((c) => c.id).slice(0, 3), ['o', 'n', 'i0']);
+});
+
+test('the read-out always has three lines', () => {
+  const s = walk(startWeekly(parseCheckin(checkinCard), byId, [search, ofh], []), [['done'], ['done']]).s;
+  assert.deepEqual(weeklyPrompt(s).title.split('\n'), ['Done: Search site v1; Our Future Health.', 'Not done: nothing.', 'This week: to decide.']);
 });

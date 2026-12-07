@@ -3,7 +3,7 @@
 import { smoothText } from './smooth.js';
 import { pickGreeting, greet } from './hello.js';
 import { FACES, faceParts, faceName, digital, words, dayBar } from './clock.js';
-import { pendingCheckin, startWeekly, weeklyPrompt, weeklyAnswer } from './weekly.js';
+import { pendingCheckin, startWeekly, weeklyPrompt, weeklyAnswer, readoutPrompt } from './weekly.js';
 import { orderCards, startSession, startSwitch, promptFor, answer, startOfDay, DAY, LATER, splitSteps, dealDeck, narrow, dueText } from './flow.js';
 
 const API = 'https://api.trello.com/1';
@@ -40,7 +40,7 @@ const st = {
   home: load('home', null),          // { day: 'Mon Nov 23 2026', at: minutes after midnight, done, extended }
   checkins: load('checkins', []),    // cards in the "Check-in" list (with descriptions): see weekly.js
   weekly: load('weekly', null),      // the weekly check-in in progress
-  weeklyAsked: load('weeklyAsked', 0), // when it was last offered and left unanswered
+  weeklyAsked: load('weeklyAsked', 0), // when it last offered itself (it waits an hour before asking again)
   readout: load('readout', null),    // the last stand-up read-out, to see again on Tuesday morning
   session: null,
   synced: 0,
@@ -727,9 +727,7 @@ function weeklyWaiting() { return pendingCheckin(st.checkins); }
 function startWeeklyFlow(auto) {
   const k = weeklyWaiting();
   if (!k) {
-    return show(st.readout
-      ? { mode: 'Weekly check-in', q: 'For the stand-up: read this out', title: st.readout.join('\n'), pre: true,
-        buttons: [{ id: 'ok', label: 'Got it', cls: 'yes' }], swipe: { left: 'ok', right: 'ok' } }
+    return show(st.readout ? readoutPrompt(st.readout)
       : { mode: 'Weekly check-in', title: 'No check-in waiting', sub: 'Claude posts one on Monday.',
         buttons: [{ id: 'ok', label: 'OK' }], swipe: { left: 'ok', right: 'ok' } }, () => {});
   }
@@ -738,6 +736,7 @@ function startWeeklyFlow(auto) {
     const inList = (id) => st.cards.filter((c) => c.idList === id && !c.dueComplete).sort((a, b) => a.pos - b.pos);
     st.weekly = startWeekly(k, byId(), inList(st.lists.week), inList(st.lists.inbox));
   }
+  if (auto) st.weeklyAsked = Date.now(); // asks again in an hour if left (a reload doesn't reset that)
   persist();
   weeklyNext(auto);
 }

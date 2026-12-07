@@ -28,6 +28,13 @@ The phone offers it first (at most once an hour; also in the menu: *Weekly check
    up to five, or "That's my week".
 3. A three-line read-out for the stand-up (the menu shows it again on Tuesday).
 
-Answers go back as moves and comments; the check-in card gets a summary comment (with a json block of the
-answers) and is marked complete. A Tuesday job on outsee2 writes them to the stand-up log. Logic in
-`app/weekly.js`.
+Answers go back as moves and comments. The check-in card then gets a summary comment, which ends with a
+one-line json block, and is marked complete (`dueComplete`):
+
+    ```json
+    {"answers": [{"id": "…", "name": "…", "outcome": "done|not", "reason": "a|b|c|d", "note": "…"}],
+     "week": ["<card ids now in This week, picked>"], "readout": ["Done: …", "Not done: …", "This week: …"]}
+    ```
+
+(One line in practice; `reason` and `note` only on "not".) A Tuesday job on outsee2
+(`TimeTracker/digest/standup/checkin_card.py read`) writes them to the stand-up log. Logic in `app/weekly.js`.
