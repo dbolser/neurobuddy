@@ -744,7 +744,7 @@ function startWeeklyFlow(auto) {
   // Pick up where you left off, if you'd started this one; otherwise start from the board
   // as it is now (Claude may have refreshed its guesses, lists may have changed).
   const w = st.weekly;
-  const started = w && w.checkinId === k.id && (w.answers.length || w.phase !== 'review');
+  const started = w && w.checkinId === k.id && (w.answers.length || w.j > 0 || w.phase === 'why' || w.phase === 'note');
   if (!started) {
     const inList = (id) => st.cards.filter((c) => c.idList === id && !c.dueComplete).sort((a, b) => a.pos - b.pos);
     const r = openWeekly(k, byId(), inList(st.lists.week), inList(st.lists.inbox));
