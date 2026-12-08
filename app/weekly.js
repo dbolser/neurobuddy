@@ -49,9 +49,8 @@ const reasonText = (a) => '(' + a.reason + ') ' + plainReason(a);
 
 // cards: every card on the board (byId); week / inbox: the cards in those lists, in board order.
 export function startWeekly(checkin, byId, week, inbox) {
-  const inWeek = (id) => week.some((c) => c.id === id);
   const items = checkin.cards.filter((c) => byId[c.id]).map((c) =>
-    ({ id: c.id, name: byId[c.id].name, guess: c.guess || '', evidence: c.evidence || '', inWeek: inWeek(c.id) }));
+    ({ id: c.id, name: byId[c.id].name, guess: c.guess || '', evidence: c.evidence || '' }));
   const reviewed = (id) => items.some((x) => x.id === id);
   const s = { checkinId: checkin.id, standup: checkin.standup, items: items, i: 0, phase: 'review', answers: [], deck: [], j: 0, picked: [],
     later: week.filter((c) => !reviewed(c.id)).map((c) => ({ id: c.id, name: c.name })),
@@ -67,9 +66,7 @@ export function openWeekly(checkin, byId, week, inbox) {
 // After the review: the carry-overs (not done, plus anything added to "This week"
 // since), then a few Inbox cards.
 function toCommit(s) {
-  // A reviewed card moved out of "This week" in the meantime goes back there if kept.
-  const carry = s.answers.filter((a) => a.outcome === 'not')
-    .map((a) => ({ id: a.id, name: a.name, carry: true, away: !s.items.filter((x) => x.id === a.id)[0].inWeek }))
+  const carry = s.answers.filter((a) => a.outcome === 'not').map((a) => ({ id: a.id, name: a.name, carry: true }))
     .concat(s.later.map((c) => ({ id: c.id, name: c.name, carry: true })));
   const deck = carry.concat(s.inbox.filter((c) => !carry.some((x) => x.id === c.id)));
   return Object.assign({}, s, { phase: deck.length ? 'commit' : 'readout', deck: deck, j: 0 });
@@ -157,7 +154,8 @@ export function weeklyAnswer(s, choice, note) {
     let picked = s.picked;
     if (choice === 'yes') {
       picked = picked.concat([{ id: c.id, name: c.name }]);
-      if (!c.carry || c.away) fx.push({ type: 'move', cardId: c.id, list: 'week' }, { type: 'comment', cardId: c.id, text: tag + 'on for this week' });
+      // Always (re)placed in This week, open: the board may have changed since the check-in began.
+      fx.push({ type: 'move', cardId: c.id, list: 'week' }, { type: 'comment', cardId: c.id, text: tag + 'on for this week' });
     } else if (choice === 'no' && c.carry) {
       fx.push({ type: 'move', cardId: c.id, list: 'inbox' }, { type: 'comment', cardId: c.id, text: tag + 'back to Inbox' });
     }

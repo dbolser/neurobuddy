@@ -60,9 +60,9 @@ test('commit: carry-overs first (incl. cards added since), then Inbox; no "enoug
   const s = walk(startWeekly(parseCheckin(checkinCard), byId, [search, ofh, nas], inbox), [['done'], ['not'], ['b']]).s;
   assert.deepEqual(s.deck.slice(0, 3).map((c) => c.id), ['o', 'n', 'i0']);
   assert.deepEqual(weeklyPrompt(s).buttons.map((b) => b.id), ['no', 'yes']);
-  // Keep OFH (no move), drop NAS (back to Inbox), add one Inbox card, then "that's my week".
+  // Keep OFH (put back in This week, open), drop NAS (back to Inbox), add one Inbox card, then "that's my week".
   const r = walk(s, [['yes'], ['no'], ['yes'], ['no'], ['enough']]);
-  assert.deepEqual(types(r.fx).filter((t) => !/^comment/.test(t)), ['move:inbox:n', 'move:week:i0', 'finish:K']);
+  assert.deepEqual(types(r.fx).filter((t) => !/^comment/.test(t)), ['move:week:o', 'move:inbox:n', 'move:week:i0', 'finish:K']);
   assert.equal(r.s.phase, 'readout');
   const fin = r.fx.filter((e) => e.type === 'finish')[0].text;
   const data = JSON.parse(/```json\n([\s\S]*)\n```/.exec(fin)[1]);
