@@ -7,12 +7,24 @@
 // then what goes in "This week" now, then a three-line read-out for the stand-up.
 // The answers go back to Trello as moves and comments; a Tuesday job writes the log.
 
+// Why a card wasn't done: five kinds (the log counts these), each with a few
+// specific ways to say it. The first screen shows a–d; swipe up deals the
+// specific ones, four at a time, in a shuffled order.
 export const REASONS = [
   { id: 'a', label: 'Badly written task' },
   { id: 'b', label: 'Unrealistic' },
   { id: 'c', label: 'Had to wait for something' },
   { id: 'd', label: 'Pulled onto something else' },
+  { id: 'e', label: 'Brain said no' },
 ];
+export const DETAILS = [
+  ['a', 'Too vague to start'], ['a', 'No clear finish line'], ['a', 'Wrong task: the need changed'], ['a', 'Not really mine to do'],
+  ['b', 'Too big for one week'], ['b', 'Took longer than I thought'], ['b', 'Week was too full'], ['b', 'Too many meetings'],
+  ['c', 'Waiting on someone'], ['c', 'Waiting on data or access'], ['c', 'Needed a decision first'], ['c', 'Tech problem got in the way'],
+  ['d', 'Urgent work landed'], ['d', 'Servers / IT fire-fighting'], ['d', "Someone else's priority"], ['d', 'A shiny new idea'],
+  ['e', 'Bad brain days'], ['e', 'Too boring to start'], ['e', 'Felt too heavy, avoided it'], ['e', 'Forgot about it'],
+].map((d, i) => ({ id: d[0] + i, cat: d[0], label: d[1] }));
+const PER_PAGE = 4;
 export const MAX_WEEK = 5;   // "This week" holds 3–5 things
 export const INBOX_DEAL = 8; // Inbox cards offered after the carry-overs
 
@@ -43,25 +55,40 @@ export function shortName(name) {
   return w.length > 6 ? w.slice(0, 6).join(' ') + '…' : name;
 }
 
-// "pulled onto something else: server backup"; the card comment adds the letter: "(d) pulled onto…".
-const plainReason = (a) => REASONS.filter((r) => r.id === a.reason)[0].label.toLowerCase() + (a.note ? ': ' + a.note : '');
+// "urgent work landed: server backup"; the card comment adds the kind: "(d) urgent work landed…".
+const plainReason = (a) => (a.detail || REASONS.filter((r) => r.id === a.reason)[0].label).toLowerCase() + (a.note ? ': ' + a.note : '');
 const reasonText = (a) => '(' + a.reason + ') ' + plainReason(a);
 
 // cards: every card on the board (byId); week / inbox: the cards in those lists, in board order.
-export function startWeekly(checkin, byId, week, inbox) {
+// rand: for the order the specific reasons are dealt in (tests pass their own).
+export function startWeekly(checkin, byId, week, inbox, rand) {
   const items = checkin.cards.filter((c) => byId[c.id]).map((c) =>
     ({ id: c.id, name: byId[c.id].name, guess: c.guess || '', evidence: c.evidence || '' }));
   const reviewed = (id) => items.some((x) => x.id === id);
   const s = { checkinId: checkin.id, standup: checkin.standup, items: items, i: 0, phase: 'review', answers: [], deck: [], j: 0, picked: [],
     later: week.filter((c) => !reviewed(c.id)).map((c) => ({ id: c.id, name: c.name })),
-    inbox: inbox.filter((c) => !reviewed(c.id)).slice(0, INBOX_DEAL).map((c) => ({ id: c.id, name: c.name })) };
+    inbox: inbox.filter((c) => !reviewed(c.id)).slice(0, INBOX_DEAL).map((c) => ({ id: c.id, name: c.name })),
+    page: 0, deal: shuffle(DETAILS.map((d) => d.id), rand || Math.random) };
   return items.length ? s : toCommit(s);
 }
 
 // startWeekly, plus the answers if there is nothing to ask: { next, effects }.
-export function openWeekly(checkin, byId, week, inbox) {
-  return finishIfOver(startWeekly(checkin, byId, week, inbox), []);
+export function openWeekly(checkin, byId, week, inbox, rand) {
+  return finishIfOver(startWeekly(checkin, byId, week, inbox, rand), []);
 }
+
+function shuffle(a, rand) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
+  return a;
+}
+
+// Page 0: the kinds a–d. Then the specific reasons, four at a time, round again after the last.
+function reasonPage(s) {
+  if (!s.page) return REASONS.slice(0, 4);
+  const ids = s.deal.slice((s.page - 1) * PER_PAGE, s.page * PER_PAGE);
+  return ids.map((id) => DETAILS.filter((d) => d.id === id)[0]);
+}
+const pages = (s) => 1 + Math.ceil((s.deal || []).length / PER_PAGE); // no deal: a check-in begun before this version
 
 // After the review: the carry-overs (not done, plus anything added to "This week"
 // since), then a few Inbox cards.
@@ -69,7 +96,8 @@ function toCommit(s) {
   const carry = s.answers.filter((a) => a.outcome === 'not').map((a) => ({ id: a.id, name: a.name, carry: true }))
     .concat(s.later.map((c) => ({ id: c.id, name: c.name, carry: true })));
   const deck = carry.concat(s.inbox.filter((c) => !carry.some((x) => x.id === c.id)));
-  return Object.assign({}, s, { phase: deck.length ? 'commit' : 'readout', deck: deck, j: 0 });
+  // A clear break between looking back and planning (unless there was nothing to look back on).
+  return Object.assign({}, s, { phase: !deck.length ? 'readout' : s.items.length ? 'plan' : 'commit', deck: deck, j: 0 });
 }
 
 export function readout(s) {
@@ -90,7 +118,7 @@ export function readoutPrompt(lines) {
 }
 
 export function weeklyPrompt(s) {
-  const mode = 'Weekly check-in';
+  let mode = 'Weekly check-in · last week';
   if (s.phase === 'review' || s.phase === 'why' || s.phase === 'note') {
     const it = s.items[s.i];
     if (s.phase === 'review') {
@@ -100,18 +128,26 @@ export function weeklyPrompt(s) {
         swipe: { left: 'not', right: 'done' } };
     }
     if (s.phase === 'why') {
-      return { mode: mode, q: 'Not done. Why?', title: it.name,
-        buttons: REASONS.map((r) => ({ id: r.id, label: r.label })), swipe: { left: 'd' } };
+      return { mode: mode, q: s.page ? 'Not done. More ways to say why:' : 'Not done. Why?', title: it.name,
+        buttons: reasonPage(s).map((r) => ({ id: r.id, label: r.label }))
+          .concat([{ id: 'more', label: s.page + 1 < pages(s) ? '↑ More reasons' : '↑ Back to the first four', cls: 'quiet' }]),
+        swipe: s.page ? { up: 'more' } : { left: 'd', up: 'more' } };
     }
     return { mode: mode, q: 'Pulled onto what? (optional)', title: it.name, input: true, note: true,
       placeholder: 'e.g. server backup',
       buttons: [{ id: 'skip', label: 'Skip' }, { id: 'save', label: 'Save', cls: 'yes' }],
       swipe: { left: 'skip', right: 'save' } };
   }
+  mode = 'Weekly check-in · this week';
+  if (s.phase === 'plan') {
+    return { mode: mode, q: 'Review of last week: finished ✓', title: 'Now: plan this week',
+      sub: 'Pick 3–5 things. First the ones carried over, then a few from the Inbox.',
+      buttons: [{ id: 'go', label: 'Go', cls: 'yes' }], swipe: { left: 'go', right: 'go' } };
+  }
   if (s.phase === 'commit') {
     const c = s.deck[s.j];
     const n = s.picked.length;
-    return { mode: mode, q: c.carry ? 'Keep it for this week?' : 'Add to this week?', title: c.name,
+    return { mode: mode, q: c.carry ? 'This week: keep it on?' : 'This week: add it?', title: c.name,
       sub: (c.carry ? 'Carried over' : 'From the Inbox') + ' · ' + n + (n === 1 ? ' thing' : ' things') + ' picked so far',
       buttons: [{ id: 'no', label: c.carry ? 'Back to Inbox' : 'Not this week' }, { id: 'yes', label: 'This week', cls: 'yes' }]
         .concat(c.carry ? [] : [{ id: 'enough', label: "That's my week", cls: 'quiet' }]),
@@ -138,17 +174,24 @@ export function weeklyAnswer(s, choice, note) {
         fx.push({ type: 'move', cardId: it.id, list: 'done' }, { type: 'comment', cardId: it.id, text: tag + 'done' });
       } else return { next: with_(s, { phase: 'why' }), effects: fx };
     } else if (s.phase === 'why') {
-      if (choice === 'd') return { next: with_(s, { phase: 'note' }), effects: fx };
-      a = { id: it.id, name: it.name, outcome: 'not', reason: choice };
+      if (choice === 'more') return { next: with_(s, { page: (s.page + 1) % pages(s) }), effects: fx };
+      const d = DETAILS.filter((x) => x.id === choice)[0];
+      const kind = d ? d.cat : choice;
+      if (!REASONS.some((r) => r.id === kind)) return { next: s, effects: fx };
+      const pick = d ? { reason: kind, detail: d.label } : { reason: kind };
+      // Pulled away: ask onto what. The reason screens start from the first four next time.
+      if (kind === 'd') return { next: with_(s, { phase: 'note', pick: pick, page: 0 }), effects: fx };
+      a = Object.assign({ id: it.id, name: it.name, outcome: 'not' }, pick);
     } else {
       const text = choice === 'save' ? (note || '').trim() : '';
-      a = { id: it.id, name: it.name, outcome: 'not', reason: 'd' };
+      a = Object.assign({ id: it.id, name: it.name, outcome: 'not' }, s.pick);
       if (text) a.note = text;
     }
     if (a.outcome === 'not') fx.push({ type: 'comment', cardId: it.id, text: tag + 'not done. ' + reasonText(a) });
-    const next = with_(s, { answers: s.answers.concat([a]), i: s.i + 1, phase: 'review' });
+    const next = with_(s, { answers: s.answers.concat([a]), i: s.i + 1, phase: 'review', page: 0, pick: null });
     return finishIfOver(next.i < next.items.length ? next : toCommit(next), fx);
   }
+  if (s.phase === 'plan') return { next: with_(s, { phase: 'commit' }), effects: fx };
   if (s.phase === 'commit') {
     const c = s.deck[s.j];
     let picked = s.picked;

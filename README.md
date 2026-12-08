@@ -22,8 +22,11 @@ board's **Check-in** list. Its description ends with a json block:
 
 The phone offers it first (at most once an hour; also in the menu: *Weekly check-in*):
 
-1. Each "This week" card with Claude's guess: right = done (moves to Done), left = not done, then why
-   (badly written / unrealistic / had to wait / pulled onto something else, with an optional note).
+1. Each "This week" card with Claude's guess: right = done (moves to Done), left = not done, then why:
+   badly written / unrealistic / had to wait / pulled onto something else (with an optional note), and
+   swipe up for 20 more specific reasons, four at a time. Each belongs to one of five kinds (a–d above, plus
+   e: brain said no), which the log counts. Edit the list in `app/weekly.js` (`DETAILS`).
+   A "Now: plan this week" card marks the switch to planning.
 2. What goes in "This week": carry-overs first (left sends them back to the Inbox), then a few Inbox cards,
    up to five, or "That's my week".
 3. A three-line read-out for the stand-up (the menu shows it again on Tuesday).
@@ -32,9 +35,9 @@ Answers go back as moves and comments. The check-in card then gets a summary com
 `Answered on the phone.` and ends with a one-line json block, and is marked complete (`dueComplete`):
 
     ```json
-    {"answers": [{"id": "…", "name": "…", "outcome": "done|not", "reason": "a|b|c|d", "note": "…"}],
+    {"answers": [{"id": "…", "name": "…", "outcome": "done|not", "reason": "a|b|c|d|e", "detail": "…", "note": "…"}],
      "week": ["<card ids now in This week, picked>"], "readout": ["Done: …", "Not done: …", "This week: …"]}
     ```
 
-(One line in practice; `reason` and `note` only on "not".) A Tuesday job on outsee2
+(One line in practice; `reason`, `detail` (a specific reason, if picked) and `note` only on "not".) A Tuesday job on outsee2
 (`TimeTracker/digest/standup/checkin_card.py read`) writes them to the stand-up log. Logic in `app/weekly.js`.
