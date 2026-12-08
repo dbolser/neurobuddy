@@ -184,7 +184,7 @@ export function weeklyAnswer(s, choice, note) {
       a = Object.assign({ id: it.id, name: it.name, outcome: 'not' }, pick);
     } else {
       const text = choice === 'save' ? (note || '').trim() : '';
-      a = Object.assign({ id: it.id, name: it.name, outcome: 'not' }, s.pick);
+      a = Object.assign({ id: it.id, name: it.name, outcome: 'not' }, s.pick || { reason: 'd' }); // no pick: paused before this version
       if (text) a.note = text;
     }
     if (a.outcome === 'not') fx.push({ type: 'comment', cardId: it.id, text: tag + 'not done. ' + reasonText(a) });
