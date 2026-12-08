@@ -3,6 +3,7 @@
 import { smoothText } from './smooth.js';
 import { pickGreeting, greet } from './hello.js';
 import { FACES, faceParts, faceName, digital, words, dayBar } from './clock.js';
+import { pendingCheckin, openWeekly, weeklyPrompt, weeklyAnswer, readoutPrompt } from './weekly.js';
 import { orderCards, startSession, startSwitch, promptFor, answer, startOfDay, DAY, LATER, splitSteps, dealDeck, narrow, dueText } from './flow.js';
 
 const API = 'https://api.trello.com/1';
@@ -37,6 +38,10 @@ const st = {
   missed: load('missed', false),     // the last check-in went unanswered
   away: load('away', false),         // an offered task went unanswered: no more offers until "I'm back" or a swipe
   home: load('home', null),          // { day: 'Mon Nov 23 2026', at: minutes after midnight, done, extended }
+  checkins: load('checkins', []),    // cards in the "Check-in" list (with descriptions): see weekly.js
+  weekly: load('weekly', null),      // the weekly check-in in progress
+  weeklyAsked: load('weeklyAsked', 0), // when it last offered itself (it waits an hour before asking again)
+  readout: load('readout', null),    // the last stand-up read-out, to see again on Tuesday morning
   session: null,
   synced: 0,
   error: '',
@@ -46,12 +51,14 @@ function persist() {
   save('lists', st.lists); save('cards', st.cards); save('current', st.current); save('stack', st.stack); save('recent', st.recent);
   save('snoozed', st.snoozed); save('skips', st.skips); save('lastCheck', st.lastCheck); save('lastOffer', st.lastOffer);
   save('missed', st.missed); save('away', st.away); save('home', st.home);
+  save('checkins', st.checkins); save('weekly', st.weekly); save('weeklyAsked', st.weeklyAsked); save('readout', st.readout);
 }
 
 // Another window of the app changed state: take it, rather than overwrite it later.
 window.addEventListener('storage', (e) => {
   if (!e.key || e.key.indexOf('nb.') !== 0) return;
-  ['current', 'stack', 'recent', 'snoozed', 'skips', 'lastCheck', 'lastOffer', 'missed', 'away', 'home'].forEach((k) => { st[k] = load(k, st[k]); });
+  ['current', 'stack', 'recent', 'snoozed', 'skips', 'lastCheck', 'lastOffer', 'missed', 'away', 'home',
+    'checkins', 'weekly', 'weeklyAsked', 'readout'].forEach((k) => { st[k] = load(k, st[k]); });
   renderClock();
 });
 
@@ -62,9 +69,12 @@ function log(entry) {
 }
 
 // ---------- Trello ----------
+// Writes send their fields in the body, so long text (comments) can't outgrow the URL.
 function trello(method, path, params) {
-  const q = new URLSearchParams(Object.assign({ key: cfg.key, token: cfg.token }, params || {}));
-  return fetch(API + path + '?' + q, { method: method }).then((r) => {
+  const auth = new URLSearchParams({ key: cfg.key, token: cfg.token });
+  const fields = new URLSearchParams(params || {});
+  const get = method === 'GET';
+  return fetch(API + path + '?' + auth + (get && params ? '&' + fields : ''), get ? { method: method } : { method: method, body: fields }).then((r) => {
     if (!r.ok) throw new Error(method + ' ' + path + ' → ' + r.status);
     return r.json();
   });
@@ -86,7 +96,7 @@ function flush() {
     if (!outbox.length) return Promise.resolve();
     const w = outbox[0];
     return (w.op === 'steps' ? sendSteps(w) : trello(w.method, w.path, w.params)).catch((e) => {
-      if (!/→ 4\d\d$/.test(e.message)) throw e; // offline or server trouble: keep it for later
+      if (!/→ 4\d\d$/.test(e.message) || /→ 429$/.test(e.message)) throw e; // offline, server trouble or rate-limited: keep it for later
       console.warn('dropped', e); // Trello refused it (e.g. card deleted): don't retry forever
     }).then(() => { outbox.shift(); save('outbox', outbox); return next(); });
   };
@@ -103,8 +113,14 @@ function refresh() {
   ])).then((r) => {
     const byName = {};
     r[0].forEach((l) => { byName[l.name.trim().toLowerCase()] = l.id; });
-    st.lists = { today: byName['today'], week: byName['this week'], later: byName['later'], done: byName['done'] };
-    st.cards = r[1];
+    st.lists = { today: byName['today'], week: byName['this week'], later: byName['later'], done: byName['done'],
+      inbox: byName['inbox'], checkin: byName['check-in'] };
+    // The weekly check-in card carries Claude's guesses in its description.
+    // Take the cards and the check-in together, so a tick in between can't miss it.
+    const open = r[1].some((c) => c.idList === st.lists.checkin && !c.dueComplete);
+    return (open ? trello('GET', '/lists/' + st.lists.checkin + '/cards', { fields: 'name,desc,dueComplete' })
+      : Promise.resolve([])).then((k) => { st.cards = r[1]; st.checkins = k; });
+  }).then(() => {
     st.synced = Date.now();
     st.error = '';
     dropStaleCurrent();
@@ -170,6 +186,20 @@ function run(effects) {
       askSteps(e.cardId, card ? card.name : '', false);
     } else if (e.type === 'idle') {
       st.lastOffer = Date.now();
+    } else if (e.type === 'move') { // weekly check-in: to Done, This week or the Inbox
+      const card = byId()[e.cardId];
+      const to = st.lists[e.list];
+      if (!to) return;
+      // Done is complete; back to This week or the Inbox is open again (it may have been ticked).
+      const done = e.list === 'done';
+      const params = { idList: to, pos: e.list === 'week' ? 'bottom' : 'top', dueComplete: String(done) };
+      if (card) { card.idList = to; card.dueComplete = done; if (done) dropStaleCurrent(); }
+      writes.push(send('PUT', '/cards/' + e.cardId, params));
+    } else if (e.type === 'finish') { // weekly check-in answered: the summary goes on its card
+      st.readout = { standup: e.standup, lines: e.readout };
+      st.checkins.forEach((k) => { if (k.id === e.checkinId) k.dueComplete = true; });
+      writes.push(send('POST', '/cards/' + e.checkinId + '/actions/comments', { text: e.text }));
+      writes.push(send('PUT', '/cards/' + e.checkinId, { dueComplete: 'true' }));
     }
   });
   persist();
@@ -284,7 +314,9 @@ $('back').addEventListener('click', () => {
     st.away = false;
     persist();
     renderBack();
-    if (!shown && !st.current && cfg.token) pickTask(undefined, undefined, true);
+    if (shown || !cfg.token) return;
+    if (weeklyWaiting() && workHours(new Date())) startWeeklyFlow(true); // the weekly check-in comes first
+    else if (!st.current) pickTask(undefined, undefined, true);
   });
 });
 
@@ -392,6 +424,8 @@ function show(prompt, onAnswer) {
   $('q').textContent = prompt.q || '';
   $('title').textContent = prompt.title;
   $('sub').textContent = prompt.sub || '';
+  $('title').style.whiteSpace = prompt.pre ? 'pre-line' : '';
+  $('stepInput').placeholder = prompt.placeholder || 'e.g. open the draft and write one line';
   $('stepForm').hidden = !prompt.input;
   $('overlay').classList.toggle('typing', !!prompt.input);
   $('hint').textContent = '';
@@ -499,7 +533,7 @@ function attachSwipe(el, canStart, onSwipe, area, canGo) {
 }
 // Every card swipes, anywhere on the screen: left = leave me alone, right = done / yes, up = deal another.
 attachSwipe($('card'), () => shown && (shown.prompt.left || shown.prompt.swipe) && shown,
-  (dir) => shown && choose(swipeChoice(shown.prompt, dir)), $('overlay'),
+  (dir) => { const c = shown && swipeChoice(shown.prompt, dir); if (c) choose(c); }, $('overlay'),
   (dir) => !!(shown && swipeChoice(shown.prompt, dir)));
 
 // ---------- swipe up: deal another thing to do ----------
@@ -642,6 +676,7 @@ function askSteps(cardId, cardName, startFirst) {
 }
 $('stepForm').addEventListener('submit', (e) => {
   e.preventDefault();
+  if (shown && shown.prompt.note) return choose('save'); // weekly check-in note: "Go" saves it
   const t = $('stepInput').value.trim();
   if (expirePrompt() || !t || !typed) return;
   typed.push(t);
@@ -692,6 +727,51 @@ function checkin(byTap) {
       st.current = null;
       pickTask(c.cardId, 'breakdown');
     }
+  });
+}
+
+// ---------- weekly check-in (before the Tuesday stand-up; see weekly.js) ----------
+function weeklyWaiting() { return pendingCheckin(st.checkins); }
+function startWeeklyFlow(auto) {
+  const k = weeklyWaiting();
+  if (!k) {
+    // The last read-out, until its stand-up day is over.
+    const r = st.readout;
+    const fresh = r && r.lines && (!r.standup || new Date() <= new Date(r.standup + 'T23:59:59'));
+    return show(fresh ? readoutPrompt(r.lines)
+      : { mode: 'Weekly check-in', title: 'No check-in waiting', sub: 'Claude posts one on Monday.',
+        buttons: [{ id: 'ok', label: 'OK' }], swipe: { left: 'ok', right: 'ok' } }, () => {});
+  }
+  // Pick up where you left off, if you'd started this one; otherwise start from the board
+  // as it is now (Claude may have refreshed its guesses, lists may have changed).
+  const w = st.weekly;
+  const started = w && w.checkinId === k.id && (w.answers.length || w.j > 0 || w.phase === 'why' || w.phase === 'note');
+  if (!started) {
+    const inList = (id) => st.cards.filter((c) => c.idList === id && !c.dueComplete).sort((a, b) => a.pos - b.pos);
+    const r = openWeekly(k, byId(), inList(st.lists.week), inList(st.lists.inbox));
+    st.weekly = r.next;
+    run(r.effects); // nothing to ask at all: answered at once
+  }
+  if (auto) st.weeklyAsked = Date.now(); // asks again in an hour if left (a reload doesn't reset that)
+  persist();
+  weeklyNext(auto);
+}
+function weeklyNext(auto) {
+  const s = st.weekly;
+  if (!s) return;
+  const prompt = weeklyPrompt(s);
+  prompt.auto = !!auto;
+  if (prompt.input) $('stepInput').value = '';
+  prompt.onTimeout = () => { st.weeklyAsked = Date.now(); log({ kind: 'weekly', phase: s.phase, choice: 'ignored' }); };
+  show(prompt, (choice) => {
+    const note = $('stepInput').value;
+    $('stepInput').value = '';
+    log({ kind: 'weekly', phase: s.phase, choice: choice });
+    const r = weeklyAnswer(s, choice, note);
+    st.weekly = r.next;
+    if (!r.next) st.lastOffer = st.lastCheck = Date.now(); // a breather before the next card
+    run(r.effects);
+    if (r.next) weeklyNext(auto);
   });
 }
 
@@ -756,6 +836,8 @@ function tick() {
   if (home && now >= home && !st.home.done && !shown && $('menu').hidden) return homeCard();
   if (shown || greeting || !$('menu').hidden || !cfg.token) return;
   if (!workHours(now)) return;
+  // The weekly check-in comes first, but asks at most once an hour.
+  if (weeklyWaiting() && !st.away && Date.now() - st.weeklyAsked >= 60 * MIN) return startWeeklyFlow(true);
   if (st.current && Date.now() - st.lastCheck >= cfg.checkin * MIN) checkin();
   else if (!st.current && !st.away && Date.now() - st.lastOffer >= cfg.offer * MIN) pickTask(undefined, undefined, true);
 }
@@ -848,6 +930,7 @@ $('menu').addEventListener('click', (e) => {
     $('menu').hidden = false; // stay open so you can keep cycling
   } else if (act === 'pick') pickTask();
   else if (act === 'checkin') checkin();
+  else if (act === 'weekly') startWeeklyFlow();
   else if (act === 'clear') { log({ kind: 'clear', cardId: st.current && st.current.cardId }); st.current = null; persist(); renderClock(); }
   else if (act === 'refresh') refresh();
 });
