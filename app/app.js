@@ -493,7 +493,7 @@ function attachSwipe(el, canStart, onSwipe, area, canGo) {
   let target = null;
   const vert = () => Math.abs(dy) > Math.abs(dx) && canGo && canGo(dy < 0 ? 'up' : 'down');
   area.addEventListener('pointerdown', (e) => {
-    if (e.target.tagName === 'INPUT') return;
+    if (e.target.tagName === 'TEXTAREA') return;
     const start = canStart();
     if (!start) return;
     target = start;
@@ -678,7 +678,7 @@ function askSteps(cardId, cardName, startFirst) {
 $('stepInput').addEventListener('input', (e) => {
   const t = e.target;
   if (!/\n/.test(t.value)) return;
-  t.value = t.value.replace(/\n/g, ' ');
+  t.value = t.value.replace(/\n/g, ' ').trim();
   $('stepForm').requestSubmit();
 });
 $('stepForm').addEventListener('submit', (e) => {
