@@ -56,7 +56,9 @@
       <div id="title"></div>
       <div id="sub"></div>
       <form id="stepForm" hidden>
-        <input id="stepInput" autocomplete="off" placeholder="e.g. open the draft and write one line">
+        <!-- A textarea, not an input: Chrome puts its autofill strip (passwords, cards, addresses) above the
+             keyboard for inputs, and in landscape that strip plus the keyboard left 98 of 360 px. -->
+        <textarea id="stepInput" rows="1" wrap="off" enterkeyhint="go" autocomplete="off" placeholder="e.g. open the draft and write one line"></textarea>
       </form>
       <div class="hint" id="hint"></div>
       <div class="mini" id="expiry" hidden><div id="expiryFill"></div></div>
