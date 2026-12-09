@@ -674,6 +674,13 @@ function askSteps(cardId, cardName, startFirst) {
     else st.lastOffer = Date.now();
   });
 }
+// The box is a one-line textarea: Enter ("Go") submits instead of starting a new line.
+$('stepInput').addEventListener('input', (e) => {
+  const t = e.target;
+  if (!/\n/.test(t.value)) return;
+  t.value = t.value.replace(/\n/g, ' ');
+  $('stepForm').requestSubmit();
+});
 $('stepForm').addEventListener('submit', (e) => {
   e.preventDefault();
   if (shown && shown.prompt.note) return choose('save'); // weekly check-in note: "Go" saves it
